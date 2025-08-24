@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Surveillance Dashboard</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      transition: background 0.4s, color 0.4s;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem 2rem;
+      background: var(--header-bg);
+      color: var(--header-text);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    h2 { margin: 0; font-size: 1.5rem; }
+    .theme-toggle {
+      cursor: pointer;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      border: none;
+      background: var(--button-bg);
+      color: var(--button-text);
+      font-weight: bold;
+    }
+    main { padding: 2rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      background: var(--table-bg);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    th, td {
+      padding: 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+      vertical-align: middle;
+    }
+    th { background: var(--th-bg); color: var(--th-text); font-weight: 600; }
+    tr:hover td { background: var(--row-hover); }
+    a { color: var(--link-color); font-weight: bold; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    body.light {
+      --header-bg: #f8f9fa; --header-text: #222;
+      --button-bg: #dc3545; --button-text: #fff;
+      --table-bg: #fff; --border-color: #ddd;
+      --th-bg: #f1f3f5; --th-text: #222;
+      --row-hover: #f9f9f9; --link-color: #dc3545;
+      background: #fdfdfd; color: #222;
+    }
+    body.dark {
+      --header-bg: #1c1c1e; --header-text: #f5f5f5;
+      --button-bg: #dc3545; --button-text: #fff;
+      --table-bg: #2c2c2e; --border-color: #444;
+      --th-bg: #38383a; --th-text: #fff;
+      --row-hover: #333; --link-color: #ff4d5b;
+      background: #121212; color: #f5f5f5;
+    }
+
+    .thumb {
+      width: 160px;
+      height: 90px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      display: block;
+    }
+    .thumb-wrap {
+      display: flex; gap: 0.75rem; align-items: center;
+    }
+
+    #chartContainer { max-width: 800px; margin: 2rem auto; }
+  </style>
+</head>
+<body class="light">
+  <header>
+    <h2>📹 Surveillance Events</h2>
+    <button class="theme-toggle" onclick="toggleTheme()">Toggle Dark/Light</button>
+  </header>
+  <main>
+    <table>
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Event</th>
+          <th>ID</th>
+          <th>Details</th>
+          <th>Media</th>
+        </tr>
+      </thead>
+      <tbody id="events"></tbody>
+    </table>
+
+    <div id="chartContainer">
+      <canvas id="timelineChart" height="120"></canvas>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    let timelineChart;
+
+    function fetchEvents() {
+      fetch('/events')
+        .then(r => r.json())
+        .then(data => {
+          let html = '';
+          const timestamps = [];
+          const weaponData = [];
+
+          data.forEach(ev => {
+            let media = '';
+            const isWeapon = ev.type && ev.type.toLowerCase().includes("weapon");
+
+            if (isWeapon && ev.snapshot) {
+              media = `<img class="thumb" src="/snapshot/${encodeURIComponent(ev.snapshot)}" alt="weapon snapshot">`;
+            } else if(ev.video) {
+              const thumb = `<img class="thumb" src="/thumb/${encodeURIComponent(ev.video)}" alt="thumbnail">`;
+              const watch = `<a href="/watch/${encodeURIComponent(ev.video)}" target="_blank">View</a>`;
+              media = `<div class="thumb-wrap">${thumb}${watch}</div>`;
+            }
+
+            html += `<tr>
+                      <td>${ev.time}</td>
+                      <td>${ev.type}</td>
+                      <td>${ev.id || ''}</td>
+                      <td>${ev.details}</td>
+                      <td>${media}</td>
+                    </tr>`;
+
+            timestamps.push(ev.time);
+            weaponData.push(isWeapon ? 1 : 0);
+          });
+
+          document.getElementById('events').innerHTML = html;
+          updateTimelineChart(timestamps, weaponData);
+        })
+        .catch(console.error);
+    }
+
+    function updateTimelineChart(labels, data) {
+      const ctx = document.getElementById('timelineChart').getContext('2d');
+
+      if (timelineChart) {
+        timelineChart.data.labels = labels;
+        timelineChart.data.datasets[0].data = data;
+        timelineChart.update();
+      } else {
+        timelineChart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: labels, // timestamps on x-axis
+            datasets: [{
+              label: 'Weapon Detected',
+              data: data,
+              backgroundColor: 'rgba(220,53,69,0.9)',
+              barThickness: 40,      // thin bars
+              maxBarThickness: 60
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { display: true },
+              tooltip: {
+                callbacks: {
+                  label: function(context) {
+                    const val = context.raw;
+                    return val === 1 ? 'Weapon Detected' : 'No Weapon';
+                  },
+                  title: function(context) {
+                    return context[0].label; // timestamp
+                  }
+                }
+              }
+            },
+            scales: {
+              y: {
+                min: 0,
+                max: 1,
+                ticks: {
+                  stepSize: 1,
+                  callback: v => v === 1 ? 'Weapon' : ''
+                }
+              },
+              x: {
+                ticks: {
+                  autoSkip: true,
+                  maxTicksLimit: 20,
+                  maxRotation: 45,
+                  minRotation: 0
+                }
+              }
+            }
+          }
+        });
+      }
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle("dark");
+      document.body.classList.toggle("light");
+    }
+
+    setInterval(fetchEvents, 2000);
+    fetchEvents();
+  </script>
+</body>
+</html>
